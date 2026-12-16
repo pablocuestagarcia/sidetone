@@ -12,11 +12,19 @@ COBERTURA_MINIMA ?= 80
 
 PARAKEET_URL ?= http://127.0.0.1:5092
 COMPOSE := docker compose -f deploy/compose.yaml
+COMPOSE_TEST := docker compose -f deploy/compose.test.yaml
+# DOCKER_LLAMADAS es la carpeta donde el contenedor deja la llamada de prueba.
+DOCKER_LLAMADAS ?= $(CURDIR)/.docker-llamadas
+
+# UID y GID los usa Docker Compose: el contenedor tiene que correr como el usuario del
+# host, si no los ficheros de las llamadas serían del root.
+export UID := $(shell id -u)
+export GID := $(shell id -g)
 GOLANGCI_VERSION := v2.16.0
 GOLANGCI := $(shell $(GO) env GOPATH)/bin/golangci-lint
 
 .DEFAULT_GOAL := build
-.PHONY: build test lint cover cover-min fuzz ci test-integracion e2e comparar parakeet parakeet-stop fmt clean tools
+.PHONY: build test lint cover cover-min fuzz ci docker-build up down llamada docker-test test-docker test-integracion e2e comparar parakeet parakeet-stop fmt clean tools
 
 ## build: compila el binario estático en bin/sidetone
 build:
@@ -68,6 +76,39 @@ parakeet-stop:
 test-integracion:
 	@curl -fsS $(PARAKEET_URL)/health >/dev/null 2>&1 || $(MAKE) parakeet
 	$(GO) test -race -tags integracion ./...
+
+## docker-build: construye la imagen del programa
+docker-build:
+	$(COMPOSE) build sidetone
+
+## up: levanta el servidor de transcripción y el programa
+up:
+	$(COMPOSE) up -d --wait
+
+## down: para el servidor y el programa
+down:
+	$(COMPOSE) down
+
+## llamada: hace una llamada con el programa dentro del contenedor
+llamada:
+	$(COMPOSE) run --rm sidetone llamada
+
+## docker-test: comprueba que el contenedor funciona de verdad
+docker-test:
+	@echo "== comprobando el entorno dentro del contenedor"
+	$(COMPOSE) run --rm sidetone comprobar
+	@echo "== reproduciendo la llamada simulada dentro del contenedor"
+	@rm -rf $(DOCKER_LLAMADAS)
+	@mkdir -p $(DOCKER_LLAMADAS)
+	LLAMADAS=$(DOCKER_LLAMADAS) $(COMPOSE) run --rm -v "$(PWD)/testdata:/testdata:ro" \
+		sidetone reproducir --rapido --yo /testdata/audio/llamada-yo.wav --ellos /testdata/audio/llamada-ellos.wav
+	@test -f "$$(find $(DOCKER_LLAMADAS) -name transcripcion.md | head -1)" \
+		|| (echo "no se ha escrito el Markdown de la llamada"; exit 1)
+	@echo "== el contenedor funciona"
+
+## test-docker: pruebas de integración dentro del contenedor
+test-docker:
+	$(COMPOSE_TEST) run --rm test
 
 ## e2e: pruebas de extremo a extremo con PipeWire virtual (tarea 18)
 ##

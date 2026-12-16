@@ -139,28 +139,65 @@ func metadataName(raw json.RawMessage) string {
 
 // DefaultSource devuelve el node.name de la fuente de audio predeterminada.
 func DefaultSource(ctx context.Context) (string, error) {
-	out, err := runOutput(ctx, "wpctl", "inspect", "@DEFAULT_AUDIO_SOURCE@")
-	if err != nil {
-		return "", fmt.Errorf("capture: resolver la fuente por defecto: %w", err)
-	}
-	name, err := parseWPCTLNodeName(out)
-	if err != nil {
-		return "", fmt.Errorf("capture: fuente por defecto: %w", err)
-	}
-	return name, nil
+	return defaultDispositivo(ctx, "@DEFAULT_AUDIO_SOURCE@", "default.audio.source", "la fuente")
 }
 
 // DefaultSink devuelve el node.name de la salida de audio predeterminada.
 func DefaultSink(ctx context.Context) (string, error) {
-	out, err := runOutput(ctx, "wpctl", "inspect", "@DEFAULT_AUDIO_SINK@")
-	if err != nil {
-		return "", fmt.Errorf("capture: resolver la salida por defecto: %w", err)
+	return defaultDispositivo(ctx, "@DEFAULT_AUDIO_SINK@", "default.audio.sink", "la salida")
+}
+
+// defaultDispositivo devuelve el nombre del dispositivo por defecto.
+//
+// Se pregunta primero a wpctl, que es quien sabe cuál está puesta. Si wpctl no está
+// —el contenedor del programa solo lleva pipewire-bin, no wireplumber— se usa el
+// metadato que el propio PipeWire publica sobre sus dispositivos por defecto: dice lo
+// mismo.
+func defaultDispositivo(ctx context.Context, objetivo, clave, que string) (string, error) {
+	out, err := runOutput(ctx, "wpctl", "inspect", objetivo)
+	if err == nil {
+		if name, perr := parseWPCTLNodeName(out); perr == nil {
+			return name, nil
+		}
 	}
-	name, err := parseWPCTLNodeName(out)
-	if err != nil {
-		return "", fmt.Errorf("capture: salida por defecto: %w", err)
+	dump, derr := runOutput(ctx, "pw-dump")
+	if derr == nil {
+		nombre, err := defaultDelDump(ctx, clave, dump)
+		if err == nil {
+			return nombre, nil
+		}
+		derr = err
 	}
-	return name, nil
+	if err != nil {
+		return "", fmt.Errorf("capture: resolver %s por defecto: %w", que, err)
+	}
+	return "", fmt.Errorf("capture: resolver %s por defecto: %w", que, derr)
+}
+
+// defaultDelDump devuelve el nombre del dispositivo por defecto que publica el
+// metadato de PipeWire.
+func defaultDelDump(ctx context.Context, clave string, out []byte) (string, error) {
+	var objs []dumpObject
+	if err := json.Unmarshal(out, &objs); err != nil {
+		return "", fmt.Errorf("capture: leer pw-dump: %w", err)
+	}
+	for _, o := range objs {
+		if o.Type != "PipeWire:Interface:Metadata" {
+			continue
+		}
+		if jsonString(o.Props["metadata.name"]) != "default" {
+			continue
+		}
+		for _, m := range o.Metadata {
+			if m.Key != clave {
+				continue
+			}
+			if nombre := metadataName(m.Value); nombre != "" {
+				return nombre, nil
+			}
+		}
+	}
+	return "", errors.New("PipeWire no dice cuál es el dispositivo por defecto")
 }
 
 func parseWPCTLNodeName(out []byte) (string, error) {

@@ -19,3 +19,6 @@ coverage.html
 !.env.example
 
 /testdata/audio/generado/
+
+# carpeta donde el contenedor deja la llamada de prueba
+.docker-llamadas/

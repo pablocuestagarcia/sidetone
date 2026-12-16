@@ -65,3 +65,33 @@ func TestCheckMissingPWRecord(t *testing.T) {
 		t.Fatalf("el error no dice qué falta: %v", err)
 	}
 }
+
+// TestDefaultDelDump: el metadato de PipeWire dice cuál es el dispositivo por defecto.
+// Es lo que se usa cuando no hay wpctl, como en el contenedor del programa.
+func TestDefaultDelDump(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "pw-dump.json"))
+	if err != nil {
+		t.Fatalf("no se puede leer el volcado de prueba: %v", err)
+	}
+	fuente, err := defaultDelDump(context.Background(), "default.audio.source", data)
+	if err != nil {
+		t.Fatalf("defaultDelDump: %v", err)
+	}
+	if fuente != "alsa_input.usb-Generic_Webcam_00000000-02.analog-stereo" {
+		t.Errorf("la fuente por defecto es %q", fuente)
+	}
+	salida, err := defaultDelDump(context.Background(), "default.audio.sink", data)
+	if err != nil {
+		t.Fatalf("defaultDelDump: %v", err)
+	}
+	if salida != "alsa_output.pci-0000_00_1f.3.analog-stereo" {
+		t.Errorf("la salida por defecto es %q", salida)
+	}
+}
+
+// TestDefaultDelDumpSinMetadata: si no hay metadato, se dice que no se sabe.
+func TestDefaultDelDumpSinMetadata(t *testing.T) {
+	if _, err := defaultDelDump(context.Background(), "default.audio.source", []byte("[]")); err == nil {
+		t.Fatal("se esperaba un error")
+	}
+}

@@ -1,0 +1,34 @@
+# Pruebas de integración dentro del contenedor.
+#
+# Se compila el programa con Go dentro de la imagen y se ejecutan las pruebas que
+# necesitan el servidor de transcripción de verdad. El socket de PipeWire se monta
+# para que las pruebas que capturan audio también funcionen.
+services:
+  parakeet:
+    image: ghcr.io/achetronic/parakeet@sha256:b86f32bb4622470b6c045a69ac6784a5a8855eec768a34ceba65ed4d3da3b6f4
+    ports:
+      - "127.0.0.1:5092:5092"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/5092 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && head -c 200 <&3 | grep -q 'ok'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  test:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: build
+    command: ["go", "test", "-race", "-tags", "integracion", "./..."]
+    environment:
+      # Solo PARAKEET_URL: las pruebas de integración leen esa. La variable
+      # SIDETONE_PARAKEET_URL no se pone porque hay una prueba que comprueba que la
+      # configuración por defecto apunta al servidor local.
+      PARAKEET_URL: "http://parakeet:5092"
+      XDG_RUNTIME_DIR: "/run/user/${UID:-1000}"
+    volumes:
+      - "/run/user/${UID:-1000}:/run/user/${UID:-1000}"
+    depends_on:
+      parakeet:
+        condition: service_healthy

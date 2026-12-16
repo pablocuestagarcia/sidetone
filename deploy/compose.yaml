@@ -1,14 +1,54 @@
-# Servidor de transcripción. La aplicación se añadirá aquí en la tarea 17.
-# La imagen no trae curl ni wget: la comprobación de salud se hace desde el host
-# (make parakeet espera a que responda GET /health).
+# Servidor de transcripción y aplicación.
+#
+# La imagen del servidor está fijada por su digest: así el servidor que se levanta es
+# siempre el mismo, aunque la etiqueta «latest» cambie.
+#
+# Para usarla:
+#   make up        levanta el servidor y el programa
+#   make llamada  hace una llamada con el programa dentro del contenedor
+#   make down      lo para todo
 services:
   parakeet:
-    image: ghcr.io/achetronic/parakeet:latest
+    image: ghcr.io/achetronic/parakeet@sha256:b86f32bb4622470b6c045a69ac6784a5a8855eec768a34ceba65ed4d3da3b6f4
     container_name: parakeet
     ports:
+      # Solo en la máquina local: el servidor de transcripción no se expone a la red.
       - "127.0.0.1:5092:5092"
     environment:
       PARAKEET_ENABLE_DIARIZATION: "true"
       PARAKEET_WORKERS: "2"
       PARAKEET_LONG_AUDIO: "true"
     restart: unless-stopped
+    healthcheck:
+      # La imagen no trae curl ni wget: se abre el puerto con bash, que sí está.
+      # El servidor solo escucha cuando el modelo ya está cargado.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/5092 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && head -c 200 <&3 | grep -q 'ok'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  sidetone:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: sidetone:local
+    container_name: sidetone
+    depends_on:
+      parakeet:
+        condition: service_healthy
+    # El UID y el GID los pone el usuario del host: si no, los ficheros de las
+    # llamadas wouldn't ser del usuario.
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      # El socket de PipeWire del host se monta en la misma ruta dentro del
+      # contenedor, así que el programa ve la sesión de audio del usuario.
+      XDG_RUNTIME_DIR: "/run/user/${UID:-1000}"
+      SIDETONE_PARAKEET_URL: "http://parakeet:5092"
+      SIDETONE_SALIDA: "/llamadas"
+    volumes:
+      - "/run/user/${UID:-1000}:/run/user/${UID:-1000}"
+      - "${LLAMADAS:-${HOME}/Llamadas}:/llamadas"
+    # Para que el terminal pueda pintar los colores y se pueda pulsar Ctrl+C.
+    stdin_open: true
+    tty: true

@@ -32,6 +32,21 @@ make fuzz       # fuzzing corto del lector de WAV
 make e2e        # prueba de extremo a extremo con PipeWire virtual (tarda ~40 s)
 ```
 
+## Con Docker
+
+```bash
+make docker-build   # construye la imagen del programa
+make up             # levanta el servidor de transcripción y el programa
+make llamada        # hace una llamada con el programa dentro del contenedor
+make docker-test    # comprueba que el contenedor funciona de verdad
+make down           # para todo
+```
+
+El contenedor ve la sesión de audio del host: se monta el socket de PipeWire
+(`/run/user/<uid>`) y el programa corre con el UID del usuario, así que las llamadas se
+guardan en `~/Llamadas` con tus permisos. La imagen del servidor de transcripción está
+fijada por su *digest*, de modo que el servidor que se levanta es siempre el mismo.
+
 ## Pruebas de extremo a extremo
 
 `make e2e` monta dos salidas de audio virtuales con `pw-cli` y reproduce la llamada
