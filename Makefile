@@ -69,9 +69,13 @@ test-integracion:
 	@curl -fsS $(PARAKEET_URL)/health >/dev/null 2>&1 || $(MAKE) parakeet
 	$(GO) test -race -tags integracion ./...
 
-## e2e: pruebas de extremo a extremo con PipeWire real (tarea 18)
+## e2e: pruebas de extremo a extremo con PipeWire virtual (tarea 18)
+##
+## Monta dos salidas de audio virtuales con pw-cli, reproduce la llamada simulada y
+## comprueba que la transcripción sale bien atribuida. Si no hay PipeWire en marcha o
+## no está el servidor de transcripción, la prueba se salta con un mensaje claro.
 e2e:
-	@echo "pendiente: pruebas de extremo a extremo con dispositivos virtuales (tarea 18)"
+	$(GO) test -race -tags e2e -timeout 10m -v ./cmd/sidetone/
 
 ## comparar: comparativa de motores sobre los audios de prueba (tarea 15)
 comparar:

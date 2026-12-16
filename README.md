@@ -29,7 +29,17 @@ make build      # binario estático en bin/sidetone
 make test       # pruebas unitarias con -race
 make ci         # formato, go vet, linter, pruebas y cobertura (mínimo 80 %)
 make fuzz       # fuzzing corto del lector de WAV
+make e2e        # prueba de extremo a extremo con PipeWire virtual (tarda ~40 s)
 ```
+
+## Pruebas de extremo a extremo
+
+`make e2e` monta dos salidas de audio virtuales con `pw-cli` y reproduce la llamada
+simulada: el canal «yo» se captura del nodo que reproduce el audio y el «ellos» del
+monitor de una salida virtual. Comprueba que la transcripción sale bien atribuida, que
+el desfase entre los dos canales es el del guion y que `sidetone reparar` salva una
+llamada cerrada de golpe. La prueba se salta con un mensaje claro si no hay PipeWire o
+no está el servidor de transcripción.
 
 ## Servidor de transcripción
 
