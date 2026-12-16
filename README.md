@@ -1,0 +1,136 @@
+# Sidetone
+
+Programa en Go que captura a vez el micrófono («yo») y la salida de la tarjeta de sonido
+(«ellos»), lo envía a un motor de transcripción local y muestra la llamada en el terminal
+mientras ocurre. Guarda el audio de los dos canales y un fichero Markdown por llamada.
+
+Todo se ejecuta en local: el audio no sale de la máquina.
+
+## Estado
+
+En desarrollo. La primera llamada real transcrita con Parakeet (hito 1) está pendiente de
+la prueba manual. El plan, las decisiones y las tareas viven en el vault del autor, fuera
+de este repositorio.
+
+## Requisitos
+
+- Linux con PipeWire (`pw-record`, `wpctl`, `pw-dump`).
+- Go 1.27 o posterior para compilar.
+- Un motor de transcripción: el servidor [`achetronic/parakeet`](https://github.com/achetronic/parakeet)
+  en Docker, que es el motor por defecto.
+
+## Compilar
+
+```bash
+make build      # binario estático en bin/sidetone
+make test       # pruebas unitarias con -race
+make ci         # formato, go vet, linter, pruebas y cobertura
+```
+
+## Servidor de transcripción
+
+```bash
+make parakeet       # levanta el contenedor y espera a que responda
+make parakeet-stop  # lo para
+```
+
+## Órdenes
+
+| Orden | Qué hace |
+|---|---|
+| `sidetone llamada` | Captura, graba y transcribe hasta Ctrl+C |
+| `sidetone dispositivos` | Lista las fuentes y salidas de PipeWire |
+| `sidetone comprobar` | Revisa lo que hace falta para poder llamar |
+| `sidetone reproducir` | Pasa dos WAV por el programa como si fueran una llamada |
+| `sidetone retranscribir` | Vuelve a transcribir una llamada grabada |
+| `sidetone reparar` | Corrige los WAV y rehace el Markdown de una llamada |
+| `sidetone config` | Escribe un fichero de configuración de ejemplo |
+| `sidetone version` | Muestra la versión y los motores disponibles |
+
+Cada orden tiene su ayuda: `sidetone <orden> --help`.
+
+### `sidetone llamada`
+
+```bash
+sidetone llamada --titulo "revisión semanal" [--motor parakeet] [--idioma es] \
+                 [--yo <dispositivo>] [--ellos <dispositivo>] [--sin-motor] \
+                 [--estereo] [--depurar] [--salida <carpeta>]
+```
+
+La primera señal (`Ctrl+C` o `SIGTERM`) para la llamada de forma ordenada: se cierran
+las fuentes, el motor transcribe lo que queda, se escribe el Markdown y se cierra la
+grabación. La segunda señal sale de inmediato.
+
+### `sidetone comprobar`
+
+Revisa que estén `pw-record`, PipeWire, los dispositivos por defecto, el motor y el
+espacio en disco. Cada fallo dice cómo arreglarlo. Códigos de salida: 0 si todo va bien,
+2 si falta algo del entorno.
+
+### `sidetone reproducir`
+
+```bash
+sidetone reproducir --yo a.wav --ellos b.wav [--rapido] [--motor parakeet] [--salida <carpeta>]
+```
+
+Pasa los dos WAV por el mismo orquestador que una llamada real. Con `--rapido` va lo más
+rápido posible en vez de a velocidad real.
+
+### `sidetone retranscribir` y `sidetone reparar`
+
+```bash
+sidetone retranscribir <carpeta> [--motor parakeet]
+sidetone reparar <carpeta>
+```
+
+`retranscribir` vuelve a pasar los WAV de la carpeta por el motor y regenera el
+Markdown. `reparar` corrige las cabeceras de los WAV y reconstruye el Markdown a partir
+del diario `eventos.jsonl`.
+
+## Configuración
+
+Se lee de `~/.config/sidetone/config.yaml`. La precedencia es:
+
+**opción de la línea de órdenes > variable de entorno `SIDETONE_*` > fichero > valor por defecto**
+
+```yaml
+salida: ~/Llamadas        # carpeta de las llamadas
+idioma: es                # es o en
+motor: parakeet           # motor de transcripción
+audio:
+  yo: default             # micrófono
+  ellos: default          # monitor de la salida
+  frecuencia: 16000
+segmentador:
+  pausa_ms: 600
+  previo_ms: 200
+  minimo_ms: 250
+  maximo_s: 20
+motores:
+  parakeet:
+    url: http://127.0.0.1:5092
+    espera: 30s
+terminal:
+  color: auto             # auto, yes o no
+```
+
+Para tener un fichero de ejemplo comentado en casa:
+
+```bash
+sidetone config --salida ~/.config/sidetone/config.yaml
+```
+
+## Salida de una llamada
+
+Cada llamada se guarda en una carpeta propia bajo la carpeta de salida:
+
+```
+2026-12-16_1015_revisión semanal/
+├── llamada.json      # ficha: título, inicio, fin, motor, idioma y offsets
+├── yo.wav            # canal del micrófono
+├── ellos.wav         # canal del monitor de la salida
+├── transcripcion.md  # la llamada escrita, por turnos
+└── eventos.jsonl      # diario: una línea por intervención final o fallo
+```
+
+El Markdown se reescribe de forma atómica en cada final, así que nunca se ve a medias.

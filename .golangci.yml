@@ -1,0 +1,25 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - unconvert
+    - wastedassign
+  # El linter de faltas de ortografía no sirve aquí: el código, los
+  # comentarios y la ayuda de la CLI van en español y da falsos positivos con
+  # palabras españolas válidas ("procede", "definitivo", "argumentos"...).
+  settings:
+    exclusions:
+      generated: lax
+      paths:
+        - testdata
+        - third_party
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  exclusions:
+    generated: lax
+    paths:
+      - testdata

@@ -1,0 +1,21 @@
+# Binarios y artefactos de compilación
+/bin/
+/dist/
+
+# Cobertura
+coverage.out
+coverage.html
+
+# Grabaciones de llamadas (nunca se suben)
+/llamadas/
+
+# Notas locales para agentes: el puntero al plan vive en el vault, no en el repositorio
+/AGENTS.md
+/CLAUDE.md
+
+# Entornos de desarrollo
+.env
+.env.*
+!.env.example
+
+/testdata/audio/generado/

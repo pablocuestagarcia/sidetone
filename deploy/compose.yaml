@@ -1,0 +1,14 @@
+# Servidor de transcripción. La aplicación se añadirá aquí en la tarea 17.
+# La imagen no trae curl ni wget: la comprobación de salud se hace desde el host
+# (make parakeet espera a que responda GET /health).
+services:
+  parakeet:
+    image: ghcr.io/achetronic/parakeet:latest
+    container_name: parakeet
+    ports:
+      - "127.0.0.1:5092:5092"
+    environment:
+      PARAKEET_ENABLE_DIARIZATION: "true"
+      PARAKEET_WORKERS: "2"
+      PARAKEET_LONG_AUDIO: "true"
+    restart: unless-stopped
