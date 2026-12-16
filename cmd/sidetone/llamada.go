@@ -14,6 +14,7 @@ import (
 
 	"github.com/pablocuestagarcia/sidetone/internal/call"
 	"github.com/pablocuestagarcia/sidetone/internal/config"
+	"github.com/pablocuestagarcia/sidetone/internal/informe"
 	"github.com/pablocuestagarcia/sidetone/internal/output/terminal"
 )
 
@@ -120,7 +121,18 @@ func cmdLlamada(args []string, stdout, stderr io.Writer) int {
 		return salidaEntorno
 	}
 	_, _ = fmt.Fprintf(stdout, "Llamada guardada en %s\n", c.Dir())
+	imprimeResumen(c.Resumen(), stdout)
 	return salidaOK
+}
+
+// imprimeResumen escribe la línea de resumen de la llamada: cuántas intervenciones
+// hubo, cuántas se quedaron sin transcribir, la deriva de la captura y el retraso
+// máximo del motor. Es lo primero que hay que mirar para saber si la llamada fue bien.
+func imprimeResumen(res informe.Resumen, stdout io.Writer) {
+	_, _ = fmt.Fprintf(stdout,
+		"%d intervenciones, %d sin transcribir, deriva %.2f s, cola máx %.1f s\n",
+		res.Intervenciones, res.Fallos,
+		float64(res.DerivaInsertadoMS)/1000, res.ColaMaxS)
 }
 
 // avisaDiarizacion avisa si la configuración tiene activada la diarización. Todavía

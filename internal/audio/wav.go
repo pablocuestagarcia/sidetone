@@ -278,6 +278,13 @@ func (r *Reader) Close() error {
 	return r.f.Close()
 }
 
+// Duracion devuelve la duración del audio que queda en el fichero, calculada con el
+// tamaño real de los datos y no con lo que diga la cabecera: un WAV sin cerrar se mide
+// igual.
+func (r *Reader) Duracion() time.Duration {
+	return time.Duration(r.remaining) * time.Second / SampleRate
+}
+
 // ReadWAV lee todas las muestras de un fichero WAV.
 func ReadWAV(path string) ([]int16, error) {
 	r, err := Open(path)

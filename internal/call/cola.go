@@ -28,11 +28,14 @@ type colaAudio struct {
 	duracion time.Duration
 	cerrada  bool
 	logger   *slog.Logger
+	// agregados, si no es nil, reciben el audio que se descarta.
+	agregados *agregados
 }
 
-// nuevaColaAudio crea una cola vacía.
-func nuevaColaAudio(logger *slog.Logger) *colaAudio {
-	c := &colaAudio{logger: logger}
+// nuevaColaAudio crea una cola vacía. agregados puede ser nil: en las pruebas no hace
+// falta llevar la cuenta de lo descartado.
+func nuevaColaAudio(logger *slog.Logger, agregados *agregados) *colaAudio {
+	c := &colaAudio{logger: logger, agregados: agregados}
 	c.cond = sync.NewCond(&c.mu)
 	return c
 }
@@ -55,9 +58,13 @@ func (c *colaAudio) push(pcm []int16) {
 		c.bloques[0] = nil
 		c.bloques = c.bloques[1:]
 		c.duracion -= audio.SamplesToDuration(len(viejo))
+		descartado := audio.SamplesToDuration(len(viejo))
+		if c.agregados != nil {
+			c.agregados.verDescartado(descartado)
+		}
 		if c.logger != nil {
 			c.logger.Warn("el motor va tan retrasado que se descarta audio para él",
-				"descartado_ms", audio.SamplesToDuration(len(viejo)).Milliseconds())
+				"descartado_ms", descartado.Milliseconds())
 		}
 	}
 	c.cond.Broadcast()

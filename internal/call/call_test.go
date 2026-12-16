@@ -16,6 +16,7 @@ import (
 	"github.com/pablocuestagarcia/sidetone/internal/capture"
 	"github.com/pablocuestagarcia/sidetone/internal/engine"
 	"github.com/pablocuestagarcia/sidetone/internal/engine/fake"
+	"github.com/pablocuestagarcia/sidetone/internal/informe"
 	"github.com/pablocuestagarcia/sidetone/internal/record"
 	"github.com/pablocuestagarcia/sidetone/internal/timeline"
 )
@@ -385,5 +386,61 @@ func comprobarLongitud(t *testing.T, nombre string, muestras int, dur time.Durat
 	tolencia := audio.DurationToSamples(50 * time.Millisecond)
 	if muestras < esperado || muestras > esperado+tolencia {
 		t.Errorf("%s tiene %d muestras, se esperaban unas %d", nombre, muestras, esperado)
+	}
+}
+
+// TestResumenDeLaLlamada comprueba que al terminar la llamada se escribe el resumen
+// con los agregados: es lo que lee «sidetone informe» para dictaminar cómo ha ido.
+func TestResumenDeLaLlamada(t *testing.T) {
+	root := t.TempDir()
+	fuentes := fuentesDePrueba(t, root, 2*time.Second)
+	motor := fake.New(fake.Options{
+		Yo: []fake.Event{
+			{Kind: engine.Final, ID: "yo-0001", Start: 0, End: time.Second, Text: "hola desde yo"},
+		},
+		Ellos: []fake.Event{
+			{Kind: engine.Final, ID: "ellos-0001", Start: 0, End: time.Second, Text: "hola desde ellos"},
+		},
+	})
+
+	c := nuevaLlamada(t, call.Options{
+		Titulo:         "con resumen",
+		Motor:          "fake",
+		Raiz:           root,
+		Fuentes:        fuentes,
+		MotorInstancia: motor,
+	})
+	dir := ejecutar(t, c)
+
+	r, err := informe.LeerResumen(dir)
+	if err != nil {
+		t.Fatalf("leer el resumen: %v", err)
+	}
+	if r.Intervenciones != 2 {
+		t.Errorf("el resumen cuenta %d intervenciones, se esperaban 2", r.Intervenciones)
+	}
+	if r.Fallos != 0 {
+		t.Errorf("el resumen cuenta %d fallos, se esperaba 0", r.Fallos)
+	}
+	if r.DuracionS <= 0 {
+		t.Error("el resumen no tiene duración")
+	}
+	if r.Motor != "fake" {
+		t.Errorf("el motor del resumen es %q", r.Motor)
+	}
+	if _, ok := r.Niveles["yo"]; !ok {
+		t.Errorf("el resumen no tiene los niveles: %+v", r.Niveles)
+	}
+	if r.MemoriaInicialMB <= 0 {
+		t.Error("el resumen no tiene la memoria inicial")
+	}
+	if r.Estado != informe.EstadoOK {
+		t.Errorf("el estado es %q, se esperaba %q", r.Estado, informe.EstadoOK)
+	}
+
+	// El resumen que tiene la llamada en memoria es el mismo que el del disco.
+	if c.Resumen().Intervenciones != r.Intervenciones {
+		t.Errorf("el resumen en memoria dice %d intervenciones y el del disco %d",
+			c.Resumen().Intervenciones, r.Intervenciones)
 	}
 }

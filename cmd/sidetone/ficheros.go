@@ -100,6 +100,7 @@ func cmdReproducir(args []string, stdout, stderr io.Writer) int {
 		return salidaEntorno
 	}
 	_, _ = fmt.Fprintf(stdout, "Reproducción guardada en %s\n", c.Dir())
+	imprimeResumen(c.Resumen(), stdout)
 	return salidaOK
 }
 

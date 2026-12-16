@@ -17,6 +17,7 @@ import (
 	"github.com/pablocuestagarcia/sidetone/internal/audio"
 	"github.com/pablocuestagarcia/sidetone/internal/capture"
 	"github.com/pablocuestagarcia/sidetone/internal/engine"
+	"github.com/pablocuestagarcia/sidetone/internal/informe"
 	"github.com/pablocuestagarcia/sidetone/internal/output/markdown"
 	"github.com/pablocuestagarcia/sidetone/internal/output/terminal"
 	"github.com/pablocuestagarcia/sidetone/internal/record"
@@ -104,6 +105,9 @@ type Call struct {
 	// ultima es el final de la última intervención, en nanosegundos. Sirve para que la
 	// hora de fin de la llamada no sea anterior a la última intervención.
 	ultima atomic.Int64
+
+	// resumen son los agregados de la llamada. Se rellenan al terminar.
+	resumen informe.Resumen
 }
 
 // New crea la llamada con la configuración dada. No arranca nada todavía.
@@ -136,6 +140,13 @@ func (c *Call) CerrarWAV() {
 			c.log.Warn("no se ha podido cerrar un WAV", "error", err)
 		}
 	}
+}
+
+// Resumen devuelve los agregados de la llamada. Está vacío hasta que termina.
+func (c *Call) Resumen() informe.Resumen {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.resumen
 }
 
 // Dir devuelve la carpeta de la llamada. Está vacía hasta que arranca.
@@ -374,12 +385,14 @@ func (c *Call) Run(ctx context.Context) error {
 	// grabador no puede dejar de recibir audio. Entre los dos hay una cola que absorbe
 	// el retraso del motor.
 	var lectores, escritores, eventos sync.WaitGroup
-	niveles := &niveles{}
+	niveles := newNiveles()
+	agreg := &agregados{}
+	agreg.verMemoria()
 	colas := map[engine.Channel]*colaAudio{}
 	for _, ch := range []engine.Channel{engine.Yo, engine.Ellos} {
 		var cola *colaAudio
 		if sesiones[ch] != nil {
-			cola = nuevaColaAudio(c.log)
+			cola = nuevaColaAudio(c.log, agreg)
 			colas[ch] = cola
 		}
 		lectores.Add(1)
@@ -425,6 +438,15 @@ func (c *Call) Run(ctx context.Context) error {
 			case <-espacio.C:
 				if a := record.AvisoEspacio(o.Raiz); a != "" {
 					avisos = append(avisos, a)
+					c.log.Warn("aviso", "aviso", a)
+				}
+				// Una vez por minuto se mira cómo van la memoria y las goroutines: si
+				// crecen sin parar, la llamada acabará comiéndose la máquina.
+				heap, goroutines := agreg.verMemoria()
+				c.log.Info("memoria", "heap_mb", heap, "goroutines", goroutines)
+				for canal, n := range niveles.resumen() {
+					c.log.Info("nivel", "canal", canal, "medio_dbfs", n.Medio,
+						"min_dbfs", n.Min, "max_dbfs", n.Max, "bloques_mudos", n.BloquesMudos)
 				}
 			case <-t.C:
 				var cola time.Duration
@@ -432,6 +454,12 @@ func (c *Call) Run(ctx context.Context) error {
 					if p, ok := s.(engine.Pending); ok {
 						cola += p.Pending()
 					}
+				}
+				agreg.verCola(cola)
+				if cola >= time.Second {
+					c.log.Info("cola", "pendiente_s", cola.Seconds())
+				} else {
+					c.log.Debug("cola", "pendiente_s", cola.Seconds())
 				}
 				yo, ellos := niveles.leer()
 				tl.Status(timeline.Status{
@@ -502,6 +530,60 @@ func (c *Call) Run(ctx context.Context) error {
 	}
 	c.log.Info("termina la llamada", "carpeta", c.dir, "duracion", fin.Sub(t0))
 
+	// El resumen de la llamada: los agregados que usa «sidetone informe» para
+	// dictaminar si ha ido bien. Solo se escribe si la llamada se ha grabado: al
+	// reescribir una llamada ya grabada no se toca su resumen.
+	agreg.verMemoria()
+	res := agreg.resumen()
+	res.DuracionS = fin.Sub(t0).Seconds()
+	res.Niveles = niveles.resumen()
+	res.Motor = o.Motor
+	res.Inicio = t0
+	res.Fin = fin
+	if o.SinMotor {
+		res.Motor = "ninguno"
+	}
+	// La deriva de la captura: cada fuente que sepa contarla, cuenta.
+	for _, src := range fuentes {
+		if d, ok := src.(capture.Deriva); ok {
+			info := d.Deriva()
+			res.DerivaInsertadoMS += info.InsertadoMS
+			res.DerivaSobranteMS += info.SobranteMS
+		}
+	}
+	c.log.Info("deriva", "insertado_ms", res.DerivaInsertadoMS, "sobrante_ms", res.DerivaSobranteMS)
+
+	// Las intervenciones y los tramos que no se pudieron transcribir.
+	var fallosS float64
+	for _, u := range tl.Intervenciones() {
+		if !u.Final {
+			continue
+		}
+		res.Intervenciones++
+		if u.Err != "" {
+			res.Fallos++
+			fallosS += (u.End - u.Start).Seconds()
+		}
+	}
+	res.FallosS = fallosS
+	res.Estado = estadoLlamada(res)
+	c.mu.Lock()
+	c.resumen = res
+	c.mu.Unlock()
+	if !o.SinGrabar {
+		if err := informe.EscribirResumen(c.dir, res); err != nil {
+			c.log.Warn("no se ha podido escribir el resumen de la llamada", "error", err)
+			errs = append(errs, err)
+		}
+	}
+	c.log.Info("resumen",
+		"intervenciones", res.Intervenciones,
+		"fallos", res.Fallos,
+		"cola_max_s", res.ColaMaxS,
+		"cola_descartada_s", res.ColaDescartadaS,
+		"deriva_insertado_ms", res.DerivaInsertadoMS,
+		"estado", res.Estado)
+
 	// Si algún tramo no se pudo transcribir, se avisa con un error propio: la CLI lo
 	// traduce al código de salida 3.
 	for _, u := range tl.Intervenciones() {
@@ -511,6 +593,17 @@ func (c *Call) Run(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// estadoLlamada decide el veredicto de la llamada a partir de sus agregados.
+func estadoLlamada(res informe.Resumen) string {
+	if res.Fallos > 0 || res.ColaDescartadaS > 0 {
+		return informe.EstadoFallo
+	}
+	if res.ColaMaxS > 30 {
+		return informe.EstadoAviso
+	}
+	return informe.EstadoOK
 }
 
 // leeCanal lee el audio de una fuente y lo graba. El motor no se escribe aquí: el
@@ -652,26 +745,4 @@ func cerrarFuentes(fuentes map[engine.Channel]capture.Source) error {
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// niveles guarda el último nivel de cada canal para la barra de estado.
-type niveles struct {
-	mu        sync.Mutex
-	yo, ellos float64
-}
-
-func (n *niveles) poner(ch engine.Channel, nivel float64) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if ch == engine.Ellos {
-		n.ellos = nivel
-		return
-	}
-	n.yo = nivel
-}
-
-func (n *niveles) leer() (float64, float64) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	return n.yo, n.ellos
 }

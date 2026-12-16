@@ -31,6 +31,8 @@ const (
 	salidaEntorno = 2
 	// salidaSinTranscribir es que la llamada terminó con tramos sin transcribir.
 	salidaSinTranscribir = 3
+	// salidaAviso es que todo está bien pero hay avisos.
+	salidaAviso = 1
 )
 
 func main() {
@@ -63,6 +65,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdRetranscribir(resto, stdout, stderr)
 	case "reparar":
 		return cmdReparar(resto, stdout, stderr)
+	case "informe":
+		return cmdInforme(resto, stdout, stderr)
 	case "config":
 		return cmdConfig(resto, stdout, stderr)
 	default:
@@ -99,6 +103,7 @@ const uso = `Uso: sidetone <orden> [opciones]
   retranscribir   Vuelve a transcribir una llamada grabada
   reparar         Corrige los WAV y rehace el Markdown de una llamada
   config          Escribe un fichero de configuración de ejemplo
+  informe         Dictamina si una llamada grabada ha ido bien
   version         Muestra la versión y los motores disponibles
 
 Ejecuta «sidetone <orden> --help» para ver las opciones de cada orden.

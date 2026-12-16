@@ -117,12 +117,37 @@ func (t *Timeline) run() {
 		if !ok {
 			continue
 		}
+		if u.Final {
+			t.registra(u)
+		}
 		for _, sink := range t.sinks {
 			if err := sink.Update(u); err != nil && t.logger != nil {
 				t.logger.Warn("una salida de la llamada ha fallado", "error", err)
 			}
 		}
 	}
+}
+
+// registra deja en el registro del programa lo que ha pasado con cada intervención
+// definitiva: qué se transcribió y qué no. El texto no se escribe nunca: es
+// confidencial.
+func (t *Timeline) registra(u Utterance) {
+	if t.logger == nil {
+		return
+	}
+	attrs := []any{
+		"id", u.ID,
+		"canal", string(u.Channel),
+		"inicio_ms", u.Start.Milliseconds(),
+		"fin_ms", u.End.Milliseconds(),
+	}
+	if u.Err != "" {
+		attrs = append(attrs, "error", u.Err)
+		t.logger.Warn("intervencion", attrs...)
+		t.logger.Warn("aviso", "aviso", "el motor ha fallado en un tramo")
+		return
+	}
+	t.logger.Info("intervencion", attrs...)
 }
 
 // aplicar guarda el evento en el estado y devuelve la intervención actualizada.

@@ -97,6 +97,10 @@ type PWRecord struct {
 	restarts  int
 	startedAt time.Time
 	lastDrift time.Time
+	// driftInserted son las muestras de silencio insertadas por deriva y
+	// driftSurplus las que sobraron y no se descartaron.
+	driftInserted int64
+	driftSurplus  int64
 }
 
 // NewPWRecord crea una fuente pw-record. No arranca el proceso hasta llamar a Start.
@@ -582,8 +586,10 @@ func (p *PWRecord) checkDrift() {
 		p.appendSilenceLocked(missing)
 		insertedOrSurplus = missing
 		inserted = true
+		p.driftInserted += missing
 	case missing < -limit:
 		insertedOrSurplus = -missing
+		p.driftSurplus += -missing
 	}
 	p.mu.Unlock()
 	if inserted {
