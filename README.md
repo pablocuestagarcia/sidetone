@@ -11,9 +11,14 @@ Todo se ejecuta en local: el audio no sale de la máquina.
 
 ## Estado
 
-En desarrollo. La primera llamada real transcrita con Parakeet (hito 1) está pendiente de
-la prueba manual. El plan, las decisiones y las tareas viven en el vault del autor, fuera
-de este repositorio.
+Versión 1.0.0. El programa está completo para su uso previsto: capturar una llamada,
+transcribirla en vivo y guardar el audio, el Markdown y un informe de cómo ha ido.
+
+Lo que **no** está: la diarización (repartir el canal de «ellos» entre hablantes) y el
+motor Voxtral. La configuración los acepta y el programa avisa de que no hacen nada.
+
+Documentación: [uso diario y solución de problemas](docs/uso-diario.md),
+[arquitectura](docs/arquitectura.md) y [motores](docs/motores.md).
 
 ## Requisitos
 
@@ -73,10 +78,21 @@ make parakeet-stop  # lo para
 | `sidetone reproducir` | Pasa dos WAV por el programa como si fueran una llamada |
 | `sidetone retranscribir` | Vuelve a transcribir una llamada grabada |
 | `sidetone reparar` | Corrige los WAV y rehace el Markdown de una llamada |
+| `sidetone informe` | Dictamina si una llamada grabada ha ido bien |
 | `sidetone config` | Escribe un fichero de configuración de ejemplo |
 | `sidetone version` | Muestra la versión y los motores disponibles |
 
 Cada orden tiene su ayuda: `sidetone <orden> --help`.
+
+### Códigos de salida
+
+| Código | Significa |
+|---|---|
+| 0 | Todo bien |
+| 1 | Error de uso o de configuración; en `informe`, avisos |
+| 2 | Falta algo del entorno (PipeWire, motor, espacio); en `informe`, fallos |
+| 3 | La llamada terminó con tramos sin transcribir |
+| 130 | Parada inmediata (segunda señal) |
 
 ### `sidetone llamada`
 
@@ -104,6 +120,18 @@ sidetone reproducir --yo a.wav --ellos b.wav [--rapido] [--motor parakeet] [--sa
 
 Pasa los dos WAV por el mismo orquestador que una llamada real. Con `--rapido` va lo más
 rápido posible en vez de a velocidad real.
+
+### `sidetone informe`
+
+```bash
+sidetone informe <carpeta>
+```
+
+Lee una llamada ya grabada (el `resumen.json`, el diario y los dos WAV) y dictamina si
+ha ido bien: los dos WAV y su duración, el relleno por deriva, los tramos sin
+transcribir, los cruces entre canales, los canales mudos, el retraso del motor y la
+memoria. Deja `informe.md` e `informe.json` en la carpeta y devuelve 0 si todo está
+bien, 1 si hay avisos y 2 si algo falla.
 
 ### `sidetone retranscribir` y `sidetone reparar`
 
@@ -159,7 +187,13 @@ Cada llamada se guarda en una carpeta propia bajo la carpeta de salida:
 ├── yo.wav            # canal del micrófono
 ├── ellos.wav         # canal del monitor de la salida
 ├── transcripcion.md  # la llamada escrita, por turnos
-└── eventos.jsonl      # diario: una línea por intervención final o fallo
+├── eventos.jsonl     # diario: una línea por intervención final o fallo
+├── resumen.json      # agregados: intervenciones, fallos, deriva, cola, memoria…
+├── informe.md        # veredicto de «sidetone informe»
+├── informe.json      # el mismo veredicto, para máquinas
+└── sidetone.log      # registro del programa (sin el texto transcrito)
 ```
 
 El Markdown se reescribe de forma atómica en cada final, así que nunca se ve a medias.
+El diario se sincroniza a disco en cuanto se escribe, así que de él se puede rehacer el
+Markdown aunque el programa muera de golpe.
