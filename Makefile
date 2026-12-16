@@ -7,6 +7,8 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 LDFLAGS := -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT)
 COVER := coverage.out
+# COBERTURA_MINIMA es el porcentaje de cobertura que el proyecto se exige a sí mismo.
+COBERTURA_MINIMA ?= 80
 
 PARAKEET_URL ?= http://127.0.0.1:5092
 COMPOSE := docker compose -f deploy/compose.yaml
@@ -14,7 +16,7 @@ GOLANGCI_VERSION := v2.16.0
 GOLANGCI := $(shell $(GO) env GOPATH)/bin/golangci-lint
 
 .DEFAULT_GOAL := build
-.PHONY: build test lint cover ci test-integracion e2e comparar parakeet parakeet-stop fmt clean tools
+.PHONY: build test lint cover cover-min fuzz ci test-integracion e2e comparar parakeet parakeet-stop fmt clean tools
 
 ## build: compila el binario estático en bin/sidetone
 build:
@@ -40,8 +42,18 @@ cover:
 	$(GO) test -race -covermode=atomic -coverprofile=$(COVER) ./...
 	$(GO) tool cover -func=$(COVER) | tail -1
 
+## cover-min: pruebas con cobertura y comprobación del mínimo
+cover-min:
+	@$(GO) test -race -covermode=atomic -coverprofile=$(COVER) ./...
+	@total=$$($(GO) tool cover -func=$(COVER) | tail -1 | awk '{print $$NF}' | tr -d '%'); \
+	LC_ALL=C awk -v t="$$total" -v m="$(COBERTURA_MINIMA)" 'BEGIN { if (t+0 < m+0) { printf "la cobertura es %.1f %% y el mínimo es %d %%\n", t, m; exit 1 } else { printf "la cobertura es %.1f %% (mínimo %d %%)\n", t, m } }'
+
+## fuzz: fuzzing corto del lector de WAV
+fuzz:
+	$(GO) test -race -run=Nada -fuzz=FuzzReadWAV -fuzztime=$${FUZZTIME:-60s} ./internal/audio
+
 ## ci: lo que se ejecuta en cada cambio
-ci: lint test cover
+ci: lint test cover-min
 
 ## parakeet: levanta el servidor de transcripción y espera a que responda
 parakeet:

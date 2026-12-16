@@ -70,6 +70,13 @@ func (c *colaAudio) push(pcm []int16) {
 	c.cond.Broadcast()
 }
 
+// pendiente devuelve el audio que hay en la cola.
+func (c *colaAudio) pendiente() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.duracion
+}
+
 // pop devuelve el bloque más antiguo y espera hasta que haya uno. Devuelve false si la
 // cola está cerrada y vacía.
 func (c *colaAudio) pop() ([]int16, bool) {

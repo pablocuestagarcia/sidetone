@@ -399,3 +399,41 @@ func TestAcumuladorDeNiveles(t *testing.T) {
 		t.Errorf("el último nivel es %.1f", ac.Ultimo("yo"))
 	}
 }
+
+// TestTextoDelInforme: el texto plano dice el veredicto y cuenta los fallos y avisos.
+func TestTextoDelInforme(t *testing.T) {
+	dir := llamadaDePrueba(t, 10*time.Second)
+	diarioDePrueba(t, dir,
+		`{"t":"final","id":"yo-0001","canal":"yo","inicio_ms":0,"fin_ms":2000,"texto":"hola"}`,
+		`{"t":"fallo","id":"ellos-0002","canal":"ellos","inicio_ms":3000,"fin_ms":5000,"error":"parakeet: 503"}`)
+	r := resumenDePrueba(t, dir, 10*time.Second)
+	r.Fallos = 1
+	if err := informe.EscribirResumen(dir, r); err != nil {
+		t.Fatalf("escribir el resumen: %v", err)
+	}
+
+	inf, err := informe.Analizar(dir)
+	if err != nil {
+		t.Fatalf("analizar: %v", err)
+	}
+	texto := inf.Texto()
+	if !strings.Contains(texto, "Veredicto: fallo") {
+		t.Errorf("el texto no dice el veredicto:\n%s", texto)
+	}
+	if !strings.Contains(texto, "FALLA") {
+		t.Errorf("el texto no dice qué falla:\n%s", texto)
+	}
+	if !strings.Contains(texto, "nota:") {
+		t.Errorf("el texto no trae las notas:\n%s", texto)
+	}
+	if inf.Fallos() == 0 {
+		t.Error("no se cuentan los fallos")
+	}
+	if inf.Avisos() != 0 {
+		t.Errorf("hay %d avisos, se esperaban 0", inf.Avisos())
+	}
+	// El texto transcrito no puede aparecer.
+	if strings.Contains(texto, "hola") {
+		t.Error("el informe contiene el texto transcrito")
+	}
+}

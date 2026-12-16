@@ -1,0 +1,96 @@
+# CI de sidetone: lint, pruebas con detector de carreras, cobertura con umbral mínimo,
+# integración contra el servidor de transcripción y revisión de vulnerabilidades.
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "fix/**"
+      - "feat/**"
+      - "test/**"
+      - "docs/**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Instalar el linter
+        run: make tools
+      - name: Formato, vet y linter
+        run: make lint
+
+  test:
+    name: Pruebas
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Pruebas unitarias con detector de carreras
+        run: make test
+      - name: Cobertura
+        run: make cover-min
+      - name: Fuzzing del lector de WAV
+        run: go test -race -run=Nada -fuzz=FuzzReadWAV -fuzztime=60s ./internal/audio
+
+  integracion:
+    name: Integración
+    runs-on: ubuntu-latest
+    services:
+      parakeet:
+        image: ghcr.io/achetronic/parakeet:latest
+        ports:
+          - "5092:5092"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Esperar al servidor de transcripción
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:5092/health >/dev/null 2>&1; then
+              echo "el servidor responde"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "el servidor no responde"
+          exit 1
+      - name: Pruebas de integración
+        env:
+          SIDETONE_PARAKEET_URL: http://127.0.0.1:5092
+        run: go test -race -tags integracion ./...
+
+  seguridad:
+    name: Vulnerabilidades
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...

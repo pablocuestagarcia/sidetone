@@ -1,17 +1,11 @@
 package main
 
 import (
-	"context"
 	"flag"
 	"fmt"
 	"io"
-	"os/exec"
-	"time"
 
-	"github.com/pablocuestagarcia/sidetone/internal/capture"
 	"github.com/pablocuestagarcia/sidetone/internal/config"
-	"github.com/pablocuestagarcia/sidetone/internal/engine"
-	"github.com/pablocuestagarcia/sidetone/internal/record"
 )
 
 // cmdDispositivos lista las fuentes y salidas de audio de PipeWire.
@@ -22,9 +16,9 @@ func cmdDispositivos(args []string, stdout, stderr io.Writer) int {
 		return salidaUso
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := contextoDeComprobacion()
 	defer cancel()
-	devs, err := capture.Devices(ctx)
+	devs, err := dispositivosDevuelve(ctx)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "sidetone: no se pueden leer los dispositivos de PipeWire: %v\n", err)
 		return salidaEntorno
@@ -67,7 +61,7 @@ func cmdComprobar(args []string, stdout, stderr io.Writer) int {
 		return salidaUso
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := contextoDeComprobacion()
 	defer cancel()
 
 	fallos := 0
@@ -82,21 +76,21 @@ func cmdComprobar(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stdout, "      cómo arreglarlo: %s\n", arreglo)
 	}
 
-	_, err = exec.LookPath("pw-record")
+	_, err = buscarPrograma("pw-record")
 	comprobar("pw-record está instalado", err,
 		"instala pipewire-bin (sudo apt install pipewire-bin)")
 
-	comprobar("PipeWire responde", capture.Check(ctx),
+	comprobar("PipeWire responde", comprobarPipeWire(ctx),
 		"arranca PipeWire o la sesión de audio de tu usuario")
 
-	fuente, err := capture.DefaultSource(ctx)
+	fuente, err := fuentePorDefectoDevuelve(ctx)
 	comprobar("hay una fuente de audio por defecto", err,
 		"revisa «sidetone dispositivos» y el micrófono en los ajustes de sonido")
 	if err == nil {
 		_, _ = fmt.Fprintf(stdout, "      la fuente por defecto es %s\n", fuente)
 	}
 
-	salidaDef, err := capture.DefaultSink(ctx)
+	salidaDef, err := salidaPorDefectoDevuelve(ctx)
 	comprobar("hay una salida de audio por defecto", err,
 		"revisa «sidetone dispositivos» y la salida en los ajustes de sonido")
 	if err == nil {
@@ -104,7 +98,7 @@ func cmdComprobar(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if motorConocido(cfg.Motor) {
-		m, err := engine.New(cfg.Motor, cfg.MotorCfg(cfg.Motor))
+		m, err := crearMotor(cfg.Motor, cfg.MotorCfg(cfg.Motor))
 		if err != nil {
 			comprobar("el motor "+cfg.Motor, err, "revisa la configuración del motor")
 		} else {
@@ -118,7 +112,7 @@ func cmdComprobar(args []string, stdout, stderr io.Writer) int {
 
 	raiz, err := cfg.RutaSalida()
 	if err == nil {
-		comprobar("hay espacio para grabar la llamada", record.CheckSpace(raiz),
+		comprobar("hay espacio para grabar la llamada", comprobarEspacio(raiz),
 			"libera espacio en el disco o cambia la carpeta de salida")
 	}
 

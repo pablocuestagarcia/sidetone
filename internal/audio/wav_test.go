@@ -387,3 +387,21 @@ func TestReaderFicheroTruncado(t *testing.T) {
 		t.Errorf("muestras %v, se esperaban [1 2 3]", got)
 	}
 }
+
+// TestDuracionDelWAV: la duración se mide con el tamaño real de los datos, no con lo que
+// diga la cabecera.
+func TestDuracionDelWAV(t *testing.T) {
+	ruta := filepath.Join(t.TempDir(), "prueba.wav")
+	pcm := Tone(DurationToSamples(3*time.Second), 440, 0.5)
+	if err := WriteWAV(ruta, pcm); err != nil {
+		t.Fatalf("escribir el WAV: %v", err)
+	}
+	r, err := Open(ruta)
+	if err != nil {
+		t.Fatalf("abrir el WAV: %v", err)
+	}
+	defer func() { _ = r.Close() }()
+	if d := r.Duracion(); d != 3*time.Second {
+		t.Errorf("la duración es %s, se esperaban 3 s", d)
+	}
+}

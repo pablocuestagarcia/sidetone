@@ -1,5 +1,8 @@
 # Sidetone
 
+[![CI](https://github.com/pablocuestagarcia/sidetone/actions/workflows/ci.yml/badge.svg)](https://github.com/pablocuestagarcia/sidetone/actions/workflows/ci.yml)
+[![Go](https://img.shields.io/badge/go-1.27-blue.svg)](https://go.dev/)
+
 Programa en Go que captura a vez el micrófono («yo») y la salida de la tarjeta de sonido
 («ellos»), lo envía a un motor de transcripción local y muestra la llamada en el terminal
 mientras ocurre. Guarda el audio de los dos canales y un fichero Markdown por llamada.
@@ -24,7 +27,8 @@ de este repositorio.
 ```bash
 make build      # binario estático en bin/sidetone
 make test       # pruebas unitarias con -race
-make ci         # formato, go vet, linter, pruebas y cobertura
+make ci         # formato, go vet, linter, pruebas y cobertura (mínimo 80 %)
+make fuzz       # fuzzing corto del lector de WAV
 ```
 
 ## Servidor de transcripción

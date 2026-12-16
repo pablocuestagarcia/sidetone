@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pablocuestagarcia/sidetone/internal/vad"
 )
@@ -226,4 +227,26 @@ func TestRutaSalidaDespliegaLaTilde(t *testing.T) {
 func sinConfig(t *testing.T) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
+}
+
+// TestVAD: la configuración de la segmentación se traduce a la del segmentador.
+func TestVAD(t *testing.T) {
+	cfg := porDefecto()
+	cfg.Segmentador.PausaMS = 700
+	cfg.Segmentador.PrevioMS = 250
+	cfg.Segmentador.MinimoMS = 300
+	cfg.Segmentador.MaximoS = 25
+	v := cfg.VAD()
+	if v.Pausa != 700*time.Millisecond {
+		t.Errorf("la pausa es %s", v.Pausa)
+	}
+	if v.Previo != 250*time.Millisecond {
+		t.Errorf("el previo es %s", v.Previo)
+	}
+	if v.Minimo != 300*time.Millisecond {
+		t.Errorf("el mínimo es %s", v.Minimo)
+	}
+	if v.Maximo != 25*time.Second {
+		t.Errorf("el máximo es %s", v.Maximo)
+	}
 }
