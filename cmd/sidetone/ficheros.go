@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/pablocuestagarcia/sidetone/internal/audio"
 	"github.com/pablocuestagarcia/sidetone/internal/call"
@@ -110,14 +111,16 @@ func cmdRetranscribir(args []string, stdout, stderr io.Writer) int {
 		motor  = fs.String("motor", "", "Motor de transcripción")
 		idioma = fs.String("idioma", "", "Idioma del audio: es o en")
 	)
-	if err := fs.Parse(args); err != nil {
+	// La carpeta es un argumento posicional y las opciones pueden ir antes o después.
+	posicionales, opciones := separaOpciones(args, map[string]bool{"motor": true, "idioma": true})
+	if err := fs.Parse(opciones); err != nil {
 		return salidaUso
 	}
-	if fs.NArg() != 1 {
+	if len(posicionales) != 1 {
 		_, _ = fmt.Fprintln(stderr, "sidetone retranscribir: hace falta la carpeta de la llamada")
 		return salidaUso
 	}
-	carpeta := fs.Arg(0)
+	carpeta := posicionales[0]
 
 	cfg, err := config.Cargar(config.Opciones{Motor: *motor, Idioma: *idioma})
 	if err != nil {
@@ -173,19 +176,49 @@ func cmdRetranscribir(args []string, stdout, stderr io.Writer) int {
 	return salidaOK
 }
 
+// separaOpciones parte una lista de argumentos en posicionales y opciones. Permite
+// escribir la carpeta antes de las opciones («retranscribir CARPETA --motor M»), que es
+// como lo documenta el plan: el paquete «flag» estándar solo acepta las opciones antes
+// del primer argumento posicional.
+//
+// conValor son las opciones que llevan un valor detrás; las demás son banderas.
+func separaOpciones(args []string, conValor map[string]bool) ([]string, []string) {
+	var posicionales, opciones []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if !strings.HasPrefix(a, "-") || a == "-" {
+			posicionales = append(posicionales, a)
+			continue
+		}
+		nombre := strings.TrimLeft(a, "-")
+		if strings.Contains(nombre, "=") {
+			// La opción ya trae su valor detrás del signo «=».
+			opciones = append(opciones, a)
+			continue
+		}
+		opciones = append(opciones, a)
+		if conValor[nombre] && i+1 < len(args) {
+			i++
+			opciones = append(opciones, args[i])
+		}
+	}
+	return posicionales, opciones
+}
+
 // cmdReparar corrige las cabeceras de los WAV de una llamada y rehace su Markdown a
 // partir del diario de eventos.
 func cmdReparar(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("reparar", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	if err := fs.Parse(args); err != nil {
+	posicionales, opciones := separaOpciones(args, nil)
+	if err := fs.Parse(opciones); err != nil {
 		return salidaUso
 	}
-	if fs.NArg() != 1 {
+	if len(posicionales) != 1 {
 		_, _ = fmt.Fprintln(stderr, "sidetone reparar: hace falta la carpeta de la llamada")
 		return salidaUso
 	}
-	carpeta := fs.Arg(0)
+	carpeta := posicionales[0]
 
 	for _, nombre := range []string{"yo.wav", "ellos.wav"} {
 		ruta := filepath.Join(carpeta, nombre)

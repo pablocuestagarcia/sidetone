@@ -108,6 +108,44 @@ func TestCancelacionDejaLaGrabacionCompleta(t *testing.T) {
 	comprobarLongitud(t, "yo.wav", len(pcm), 2*time.Second)
 }
 
+// TestCancelarNoTiraLoQueElMotorTieneEnCola comprueba que, al cancelar la llamada,
+// el motor puede terminar lo que ya tenía en cola. Si las sesiones compartieran el
+// contexto de la llamada, la petición en vuelo se abortaría y las frases encoladas se
+// tirarían: la última intervención de la llamada se perdería.
+func TestCancelarNoTiraLoQueElMotorTieneEnCola(t *testing.T) {
+	root := t.TempDir()
+	fuentes := fuentesDePrueba(t, root, 2*time.Second)
+	// El motor tarda: la intervención sigue en cola cuando se cancela la llamada.
+	motor := fake.New(fake.Options{
+		Yo:    []fake.Event{{Kind: engine.Final, ID: "yo-0001", Start: 0, End: time.Second, Text: "esta frase no se puede perder"}},
+		Delay: 2 * time.Second,
+	})
+
+	c := nuevaLlamada(t, call.Options{
+		Motor:          "fake",
+		Raiz:           root,
+		Fuentes:        fuentes,
+		MotorInstancia: motor,
+	})
+
+	dir := ejecutar(t, c)
+
+	md, err := os.ReadFile(filepath.Join(dir, "transcripcion.md"))
+	if err != nil {
+		t.Fatalf("leer el Markdown: %v", err)
+	}
+	if !strings.Contains(string(md), "esta frase no se puede perder") {
+		t.Errorf("al cancelar se ha perdido la intervención que el motor tenía en cola:\n%s", md)
+	}
+	leridas, err := timeline.ReadJournal(filepath.Join(dir, "eventos.jsonl"))
+	if err != nil {
+		t.Fatalf("leer el diario: %v", err)
+	}
+	if len(leridas) == 0 {
+		t.Error("el diario está vacío: la intervención en cola no ha llegado")
+	}
+}
+
 // TestMotorQueFalla comprueba que, si el motor falla, la grabación está completa y el
 // Markdown avisa de los tramos sin transcribir.
 func TestMotorQueFalla(t *testing.T) {

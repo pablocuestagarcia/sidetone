@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/pablocuestagarcia/sidetone/internal/audio"
+	"github.com/pablocuestagarcia/sidetone/internal/config"
 	"github.com/pablocuestagarcia/sidetone/internal/engine/fake"
 )
 
@@ -146,6 +147,63 @@ func TestReproducirRapido(t *testing.T) {
 	}
 	if !strings.Contains(string(md), "hola desde yo") || !strings.Contains(string(md), "hola desde ellos") {
 		t.Errorf("el Markdown no tiene lo transcrito:\n%s", md)
+	}
+}
+
+// TestRetranscribir comprueba que la orden retranscribir vuelve a pasar el audio de
+// una llamada por el motor y rehace el Markdown. No debe pedir la carpeta de salida:
+// la llamada ya está grabada y solo se reescribe.
+func TestRetranscribir(t *testing.T) {
+	dir := t.TempDir()
+	carpeta := filepath.Join(dir, "2026-12-16_1032_prueba")
+	if err := os.MkdirAll(carpeta, 0o700); err != nil {
+		t.Fatalf("crear la carpeta: %v", err)
+	}
+	escribirWAV(t, carpeta, "yo.wav", 2*time.Second)
+	escribirWAV(t, carpeta, "ellos.wav", 2*time.Second)
+
+	// La configuración da el guion del motor falso.
+	home := t.TempDir()
+	camino := filepath.Join(home, ".config", "sidetone")
+	if err := os.MkdirAll(camino, 0o700); err != nil {
+		t.Fatalf("crear la carpeta: %v", err)
+	}
+	config := "motores:\n  fake:\n    texto_yo: hola de nuevo\n    texto_ellos: hola otra vez\n"
+	if err := os.WriteFile(filepath.Join(camino, "config.yaml"), []byte(config), 0o600); err != nil {
+		t.Fatalf("escribir la configuración: %v", err)
+	}
+	t.Setenv("HOME", home)
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"retranscribir", carpeta, "--motor", "fake"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("código de salida %d, se esperaba 0 (error: %s)", code, stderr.String())
+	}
+	md, err := os.ReadFile(filepath.Join(carpeta, "transcripcion.md"))
+	if err != nil {
+		t.Fatalf("leer el Markdown: %v", err)
+	}
+	if !strings.Contains(string(md), "hola de nuevo") {
+		t.Errorf("el Markdown no tiene lo retranscrito:\n%s", md)
+	}
+}
+
+// TestAvisoDeDiarizacionNoImplementada comprueba que, si la configuración activa la
+// diarización, el programa avisa de que todavía no hace nada en vez de callarlo.
+func TestAvisoDeDiarizacionNoImplementada(t *testing.T) {
+	var stderr bytes.Buffer
+	avisaDiarizacion(config.Config{}, &stderr)
+	if stderr.Len() != 0 {
+		t.Errorf("sin la diarización activada no debe haber aviso: %q", stderr.String())
+	}
+
+	stderr.Reset()
+	avisaDiarizacion(config.Config{Diarizacion: config.Diarizacion{Activa: true}}, &stderr)
+	if !strings.Contains(stderr.String(), "diarización") {
+		t.Errorf("con la diarización activada debe avisar de que no está implementada: %q", stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "no está implementada") {
+		t.Errorf("el aviso debe decir que no está implementada: %q", stderr.String())
 	}
 }
 

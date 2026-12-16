@@ -52,6 +52,7 @@ func cmdLlamada(args []string, stdout, stderr io.Writer) int {
 		return salidaUso
 	}
 
+	avisaDiarizacion(cfg, stderr)
 	if !*sinMotor && !motorConocido(cfg.Motor) {
 		_, _ = fmt.Fprintf(stderr, "sidetone: motor desconocido %q; los disponibles son: %s\n",
 			cfg.Motor, strings.Join(nombresMotores(), ", "))
@@ -120,6 +121,18 @@ func cmdLlamada(args []string, stdout, stderr io.Writer) int {
 	}
 	_, _ = fmt.Fprintf(stdout, "Llamada guardada en %s\n", c.Dir())
 	return salidaOK
+}
+
+// avisaDiarizacion avisa si la configuración tiene activada la diarización. Todavía
+// no está implementada (es la tarea 13), así que avisar es mejor que dejar que el
+// usuario crea que las voces van a salir separadas.
+func avisaDiarizacion(cfg config.Config, stderr io.Writer) {
+	if !cfg.Diarizacion.Activa {
+		return
+	}
+	_, _ = fmt.Fprintln(stderr,
+		"sidetone: la diarización está activada en la configuración pero todavía no está implementada; "+
+			"todo lo que habla el otro lado saldrá como «Ellos»")
 }
 
 // usarColor decide si la salida lleva color: lo que diga la configuración, salvo que

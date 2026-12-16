@@ -140,7 +140,10 @@ func porDefecto() Config {
 		Motores: map[string]map[string]any{
 			"parakeet": {"url": "http://127.0.0.1:5092"},
 		},
-		Diarizacion: Diarizacion{Activa: true, Motor: "parakeet"},
+		// La diarización todavía no está implementada (es la tarea 13), así que va
+		// desactivada por defecto: si alguien la activa, el programa avisa de que no
+		// hace nada en vez de dar la impresión de que sí.
+		Diarizacion: Diarizacion{Activa: false, Motor: "parakeet"},
 		Terminal:    Terminal{Color: "auto"},
 	}
 }

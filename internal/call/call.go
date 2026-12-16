@@ -162,11 +162,18 @@ func (c *Call) Run(ctx context.Context) error {
 	c.mu.Unlock()
 
 	// La carpeta de las llamadas se crea antes de mirar el espacio: si no existe,
-	// no se puede consultar.
-	if err := os.MkdirAll(o.Raiz, 0o700); err != nil {
-		return fmt.Errorf("call: crear la carpeta %s: %w", o.Raiz, err)
+	// no se puede consultar. Al reescribir una llamada ya grabada, la carpeta es la
+	// que hay y no hay dónde crear nada.
+	if o.Carpeta == "" {
+		if err := os.MkdirAll(o.Raiz, 0o700); err != nil {
+			return fmt.Errorf("call: crear la carpeta %s: %w", o.Raiz, err)
+		}
 	}
-	if err := record.CheckSpace(o.Raiz); err != nil {
+	raiz := o.Raiz
+	if raiz == "" {
+		raiz = o.Carpeta
+	}
+	if err := record.CheckSpace(raiz); err != nil {
 		return err
 	}
 	var (
@@ -243,6 +250,15 @@ func (c *Call) Run(ctx context.Context) error {
 	}
 
 	// Motor y sesiones.
+	//
+	// Las sesiones usan un contexto aparte del de la llamada: la primera señal (Ctrl+C)
+	// cancela el de la llamada para parar de capturar, pero el motor tiene que poder
+	// terminar lo que ya tiene en cola. Si compartieran contexto, la petición en vuelo
+	// se abortaría y las frases encoladas se tirarían: la última intervención de la
+	// llamada se perdería.
+	ctxMotor, cancelMotor := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelMotor()
+
 	sesiones := map[engine.Channel]engine.Session{}
 	if !o.SinMotor {
 		motor := o.MotorInstancia
@@ -259,7 +275,7 @@ func (c *Call) Run(ctx context.Context) error {
 			return fmt.Errorf("call: el motor %s no está listo: %w", o.Motor, err)
 		}
 		for _, ch := range []engine.Channel{engine.Yo, engine.Ellos} {
-			s, err := motor.Open(ctx, engine.SessionOptions{Channel: ch, Language: o.Idioma, Offset: offsets[ch]})
+			s, err := motor.Open(ctxMotor, engine.SessionOptions{Channel: ch, Language: o.Idioma, Offset: offsets[ch]})
 			if err != nil {
 				_ = cerrarFuentes(fuentes)
 				return err
@@ -450,7 +466,10 @@ func (c *Call) Run(ctx context.Context) error {
 		cola.cerrar()
 	}
 	escritores.Wait()
+	// Las sesiones se cierran con su propio contexto, vivo: así vacían lo que tienen en
+	// cola y el servidor responde antes de que se cancele.
 	c.cierraSesiones(sesiones)
+	cancelMotor()
 	eventos.Wait()
 
 	fin := time.Now()
@@ -532,7 +551,7 @@ func (c *Call) leeCanal(ctx context.Context, ch engine.Channel, src capture.Sour
 // tiempoParada es el tiempo máximo que se espera a que las sesiones del motor
 // terminen de vaciar lo pendiente. Si el motor no responde, la llamada se para igual: es
 // mejor un WAV sin transcribir que un programa que no se cierra.
-const tiempoParada = 20 * time.Second
+const tiempoParada = 10 * time.Second
 
 // cierraSesiones cierra las sesiones del motor y espera a que terminen, con un tiempo
 // máximo. Las que no llegan a tiempo se dejan: el motor ya está cancelado.

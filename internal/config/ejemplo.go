@@ -44,8 +44,10 @@ motores:
     espera: 30s
 
 diarizacion:
-  # Diarizar el canal de «ellos» al terminar la llamada.
-  activa: true
+  # Diarizar el canal de «ellos» al terminar la llamada, para separar a las varias
+  # personas que hablan. OJO: todavía NO está implementado (es la tarea 13), así que
+  # activarlo no hace nada: todo lo que habla el otro lado sale como «Ellos».
+  activa: false
   motor: parakeet
 
 terminal:
